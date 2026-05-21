@@ -1,0 +1,18 @@
+services:
+  # 1. Node.js 애플리케이션 컨테이너
+  app:
+    build: .  # 현재 경로의 Dockerfile을 찾아 이미지를 빌드합니다.
+    expose:
+      - "3000"
+    # 주의: 여기서 ports를 쓰지 않고 expose를 쓴 이유는, 
+    # Node.js 서버를 외부(호스트)로 직접 노출하지 않고 Nginx(내부망)하고만 통신하게 만들기 위함입니다.
+
+  # 2. Nginx 리버스 프록시 컨테이너
+  nginx:
+    image: nginx:alpine  # 가벼운 alpine 버전을 사용합니다.
+    ports:
+      - "80:80"  # 외부(호스트)의 80번 포트를 컨테이너의 80번 포트와 연결합니다.
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf  # 방금 만든 설정 파일을 컨테이너 내부에 덮어씌웁니다.
+    depends_on:
+      - app  # app 컨테이너가 먼저 실행된 후에 nginx가 실행되도록 순서를 제어합니다.
