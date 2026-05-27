@@ -1,0 +1,88 @@
+name: Continuous Deployment
+
+# main 브랜치에 코드가 push될 때 배포 파이프라인 작동
+on:
+  push:
+    branches: [ "main" ]
+
+# OIDC 토큰 발급 및 코드 체크아웃을 위한 핵심 보안 권한 정의
+permissions:
+  id-token: write   # AWS OIDC 연동을 임시 자격 증명서 형태로 자동 발급받기 위해 필수
+  contents: read    # 레포지토리 소스코드를 가져오기 위해 필수
+
+jobs:
+  # [Job 1] 프론트엔드 정적 웹페이지 자원을 S3 버킷으로 동기화
+  deploy-frontend:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+
+    # 장기 자격 증명(Access Key) 대신 OIDC를 통해 안전하게 AWS 임시 세션 획득
+    - name: Configure AWS credentials via OIDC
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ secrets.AWS_ROLE_ARN }} # AWS IAM에서 생성한 OIDC 전용 Role ARN
+        aws-region: ap-northeast-2
+
+    # S3 정적 호스팅 웹사이트 엔드포인트 목적지로 HTML/웹 자원 동기화 배포
+    - name: Deploy static files to S3 bucket
+      run: |
+        aws s3 sync ./os-server/ s3://${{ secrets.S3_BUCKET_NAME }}/ --exclude "*" --include "*.html" --include "*.css" --include "*.js"
+
+  # [Job 2] 백엔드 Node.js 애플리케이션 가상화 및 Docker Hub 이미지 푸시
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+
+    # 도커 빌드 환경(Buildx) 생성 및 초기화
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    # Docker Hub 개인 계정 로그인 연동
+    - name: Log in to Docker Hub
+      uses: docker/login-action@v3
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }} # Docker Hub에서 발급받은 Personal Access Token
+
+    # 빌드 컨텍스트 경로 지정 후 Docker 빌드 및 최종 푸시 원클릭 실행
+    - name: Build and push production Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: ./os-server
+        push: true
+        tags: ${{ secrets.DOCKERHUB_USERNAME }}/os-server:latest
+
+  # [Job 3] 프론트엔드와 백엔드 빌드가 끝난 후, 테라폼을 통한 클라우드 최종 아키텍처 반영
+  terraform:
+    runs-on: ubuntu-latest
+    # [중요 제어] deploy-frontend 작업과 build-and-push 작업이 둘 다 에러 없이 '성공'해야만 이 잡이 시작됩니다.
+    needs: [deploy-frontend, build-and-push]
+    
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+
+    - name: Configure AWS credentials via OIDC
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+        aws-region: ap-northeast-2
+
+    # 해시코프 공식 액션을 통해 테라폼 CLI 주입
+    - name: Setup HashiCorp Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "1.7.0"
+
+    # 주입된 인프라 파일이 모여있는 폴더 경로로 들어가 인프라 초기화 및 최종 실행
+    - name: Terraform Initialization
+      run: terraform init
+      working-directory: ./terra
+
+    - name: Terraform Auto Apply
+      run: terraform apply -auto-approve
+      working-directory: ./terra
