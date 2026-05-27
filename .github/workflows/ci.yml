@@ -1,0 +1,59 @@
+name: Node.js CI with CodeQL
+
+# 1. 트리거 조건: main 브랜치에 push되거나 PR이 열릴 때 실행
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  # [Job 1] 빌드 및 테스트 파이프라인
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    # 단계 1: GitHub 레포지토리의 코드를 가상 서버로 내려받음
+    - name: Checkout source code
+      uses: actions/checkout@v4
+
+    # 단계 2: Node.js 개발 환경 세팅
+    - name: Setup Node.js environment
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20' # 프로젝트 환경에 맞는 Node 버전을 적어주세요.
+        cache: 'npm'       # 빌드 속도 향상을 위한 npm 캐싱 활성화
+
+    # 단계 3: 의존성 패키지 설치
+    - name: Install dependencies
+      run: npm ci          # 원래 프로젝트 폴더에 있는 package-lock.json을 기반으로 클린 설치합니다.
+
+    # 단계 4: 자동화된 테스트 실행
+    - name: Run automated tests
+      run: npm test
+
+  # [Job 2] CodeQL 정적 코드 분석을 통한 보안 취약점 검사
+  codeql-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    # CodeQL 도구 초기화 (분석할 언어 지정)
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@v3
+      with:
+        languages: 'javascript-typescript' # Node.js 아키텍처에 맞게 지정
+
+    # 의존성 설치 및 빌드 프로세스 수행 (CodeQL이 컴파일 및 소스 흐름을 추적할 수 있도록 함)
+    - name: Install dependencies for CodeQL
+      run: npm ci
+
+    # 보안 분석 실행 및 결과를 GitHub Security 탭으로 전송
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@v3
