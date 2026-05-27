@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-server-deployment
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: my-server
+  template:
+    metadata:
+      labels:
+        app: my-server
+    spec:
+      containers:
+      - name: my-server
+        image: kimjin8748/my-server:v1
+        ports:
+        - containerPort: 3000
+        
+        # Readiness Probe: 트래픽을 받을 준비가 되었는지 확인 (실패 시 트래픽 차단)
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+
+        # Liveness Probe: 컨테이너가 정상적으로 살아있는지 확인 (실패 시 컨테이너 재시작)
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 15
+          periodSeconds: 20
+
+        # Resources: CPU와 메모리 할당량 설정
+        resources:
+          requests:
+            cpu: "100m"     # 0.1 코어 보장
+            memory: "128Mi" # 128MB 메모리 보장
+          limits:
+            cpu: "250m"     # 최대 0.25 코어 제한 (초과 시 쓰로틀링)
+            memory: "256Mi" # 최대 256MB 메모리 제한 (초과 시 OOM 종료)

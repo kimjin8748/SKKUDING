@@ -1,0 +1,4 @@
+*.pem
+*.zip
+.terraform*
+terraform.tfstate*
